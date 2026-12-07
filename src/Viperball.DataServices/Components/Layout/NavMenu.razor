@@ -1,0 +1,13 @@
+@inject IJSRuntime JS
+
+<nav class="primary-nav" aria-label="Primary navigation" @onclick="CloseNavigation">
+    <NavLink href="" Match="NavLinkMatch.All"><span>01</span>Overview</NavLink>
+    <NavLink href="ingest"><span>02</span>Ingest game</NavLink>
+    <NavLink href="records"><span>03</span>Records</NavLink>
+    <NavLink href="exceptions"><span>04</span>Exceptions</NavLink>
+    <NavLink href="research"><span>05</span>Rules research</NavLink>
+</nav>
+
+@code {
+    private async Task CloseNavigation() => await JS.InvokeVoidAsync("viperball.closeNavigation");
+}

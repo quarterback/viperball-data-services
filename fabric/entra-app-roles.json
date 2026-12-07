@@ -1,0 +1,18 @@
+[
+  {
+    "allowedMemberTypes": ["User"],
+    "description": "Import game records and resolve or waive reconciliation findings.",
+    "displayName": "Records administrator",
+    "id": "0c50c2e2-0d3f-4a43-a6d4-2d62a2f0f8a1",
+    "isEnabled": true,
+    "value": "Records.Admin"
+  },
+  {
+    "allowedMemberTypes": ["User"],
+    "description": "Certify a reviewed game payload for research use.",
+    "displayName": "Records certifier",
+    "id": "9e68d715-15a8-4f13-9237-a9c41631d899",
+    "isEnabled": true,
+    "value": "Records.Certifier"
+  }
+]

@@ -1,0 +1,31 @@
+@inherits LayoutComponentBase
+
+<input type="checkbox" id="nav-toggle" class="nav-toggle" />
+<div class="app-shell">
+    <aside class="sidebar">
+        <a class="brand" href="/" aria-label="Viperball Data Services home">
+            <span class="brand-mark">V</span>
+            <span><strong>VIPERBALL</strong><small>DATA SERVICES</small></span>
+        </a>
+        <NavMenu />
+        <div class="sidebar-foot">
+            <span class="live-dot"></span>
+            <span>Records sidecar</span>
+            <small>Simulation stays in Python</small>
+        </div>
+    </aside>
+    <label for="nav-toggle" class="nav-scrim" aria-label="Close navigation"></label>
+    <main class="main-panel">
+        <div class="mobile-bar">
+            <label for="nav-toggle" class="menu-button" aria-label="Open navigation">MENU</label>
+            <strong>VIPERBALL / DATA</strong>
+        </div>
+        <div class="content-frame">
+            @Body
+        </div>
+    </main>
+</div>
+<div id="blazor-error-ui">
+    The application lost its connection. <a href="." class="reload">Reload</a>
+    <a class="dismiss">×</a>
+</div>

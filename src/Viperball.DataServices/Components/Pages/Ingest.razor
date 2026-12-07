@@ -1,0 +1,63 @@
+@page "/ingest"
+@inject GameIngestionService Ingestion
+@inject OperatorContext OperatorContext
+
+<PageTitle>Ingest game | Viperball Data Services</PageTitle>
+<header class="page-header"><div><p class="eyebrow">02 / SOURCE INTAKE</p><h1>Ingest a game export.</h1></div><p>Upload the untouched <code>full_result</code> JSON produced by Viperball. The sidecar reads it. It never runs or replaces the simulation.</p></header>
+<div class="work-grid">
+    <section class="form-panel">
+        <EditForm Model="form" OnValidSubmit="ImportGame">
+            <div class="field full"><label for="game-file">Viperball JSON export</label><InputFile id="game-file" OnChange="SelectFile" accept=".json,application/json" /><small>Maximum 10 MB. The original payload is retained for audit and re-export.</small></div>
+            @if (file is not null)
+            {
+                <div class="file-readout"><span>SELECTED FILE</span><strong>@file.Name</strong><small>@file.Size.ToString("N0") bytes</small></div>
+            }
+            <div class="field"><label for="season">Season</label><InputNumber id="season" @bind-Value="form.Season" /></div>
+            <div class="field"><label for="week">Week, optional</label><InputNumber id="week" @bind-Value="form.Week" /></div>
+            <div class="field full"><label for="source-key">Source key, optional</label><InputText id="source-key" @bind-Value="form.SourceKey" placeholder="college-session__w4__Away_at_Home" /><small>Use the Viperball save key when available. Otherwise the payload hash provides idempotency.</small></div>
+            <details class="legacy-fields"><summary>Legacy numeric-score team overrides</summary><p>Only needed when <code>final_score.home</code> and <code>final_score.away</code> are numbers without team objects.</p><div class="field"><label for="home-team">Home team</label><InputText id="home-team" @bind-Value="form.HomeTeam" /></div><div class="field"><label for="away-team">Away team</label><InputText id="away-team" @bind-Value="form.AwayTeam" /></div></details>
+            @if (!string.IsNullOrWhiteSpace(error)) { <div class="form-message error" role="alert">@error</div> }
+            <div class="form-actions"><button class="button primary" type="submit" disabled="@(file is null || isBusy)">@(isBusy ? "Validating..." : "Validate and ingest")</button><a class="button secondary" href="records">Cancel</a></div>
+        </EditForm>
+    </section>
+    <aside class="evidence-panel">
+        <p class="eyebrow">ACCEPTED CONTRACT</p><h2>What gets checked</h2>
+        <dl class="check-list"><div><dt>Score ledger</dt><dd>Final score and every available play snapshot</dd></div><div><dt>Yards</dt><dd>Rushing plus kick-pass yards, without double-counting laterals</dd></div><div><dt>Counts</dt><dd>Made kicks, completions, and laterals against attempts</dd></div><div><dt>Provenance</dt><dd>Source key, SHA-256 hash, filename, operator, and timestamp</dd></div></dl>
+        <div class="note-block"><strong>Real fixture included</strong><p><code>samples/creighton-at-marquette.json</code> comes from the Viperball repository. Its historical bonus marker creates a genuine score-rollback exception for the review queue.</p></div>
+    </aside>
+</div>
+@if (result is not null)
+{
+    <section class="success-banner"><div><p class="eyebrow">@(result.IsDuplicate ? "DUPLICATE SKIPPED" : "INGEST COMPLETE")</p><h2>@(result.IsDuplicate ? "The existing record is unchanged." : "The game is in the official book.")</h2><p>Status: <strong>@result.Status</strong>. Open exceptions: <strong>@result.OpenExceptions</strong>.</p></div><a class="button primary" href="records/@result.GameId">Open game record →</a></section>
+}
+
+@code {
+    private readonly ImportForm form = new();
+    private IBrowserFile? file;
+    private IngestGameResult? result;
+    private string? error;
+    private bool isBusy;
+
+    private void SelectFile(InputFileChangeEventArgs args) { file = args.File; result = null; error = null; }
+
+    private async Task ImportGame()
+    {
+        if (file is null) return;
+        isBusy = true; error = null; result = null;
+        try
+        {
+            await using var stream = file.OpenReadStream(GameIngestionService.MaximumPayloadBytes);
+            using var reader = new StreamReader(stream);
+            var raw = await reader.ReadToEndAsync();
+            result = await Ingestion.IngestAsync(new IngestGameRequest(raw, file.Name, "Viperball", form.Season, form.Week, NullIfBlank(form.SourceKey), NullIfBlank(form.HomeTeam), NullIfBlank(form.AwayTeam), await OperatorContext.GetAsync()));
+        }
+        catch (Exception exception) when (exception is InvalidDataException or InvalidOperationException or IOException)
+        {
+            error = exception.Message;
+        }
+        finally { isBusy = false; }
+    }
+
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+    private sealed class ImportForm { public int? Season { get; set; } = 2026; public int? Week { get; set; } public string? SourceKey { get; set; } public string? HomeTeam { get; set; } public string? AwayTeam { get; set; } }
+}

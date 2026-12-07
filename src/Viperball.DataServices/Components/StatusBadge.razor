@@ -1,0 +1,7 @@
+<span class="status @CssClass">@Label</span>
+
+@code {
+    [Parameter, EditorRequired] public GameStatus Status { get; set; }
+    private string Label => Status switch { GameStatus.Certified => "Certified", GameStatus.ReadyForCertification => "Ready", _ => "Needs review" };
+    private string CssClass => Status switch { GameStatus.Certified => "certified", GameStatus.ReadyForCertification => "ready", _ => "review" };
+}

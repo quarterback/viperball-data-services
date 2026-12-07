@@ -1,0 +1,56 @@
+@page "/exceptions"
+@inject GameAdminService Admin
+@inject OperatorContext OperatorContext
+
+<PageTitle>Exceptions | Viperball Data Services</PageTitle>
+<header class="page-header"><div><p class="eyebrow">04 / EVIDENCE QUEUE</p><h1>Exceptions, not erasers.</h1></div><p>Resolve an issue when the source is confirmed. Waive it when the committee accepts the limitation. Both choices remain in the audit trail.</p></header>
+<div class="queue-toolbar"><div class="segmented"><button class="@(openOnly ? "active" : "")" @onclick="() => SetOpenOnly(true)">Open queue</button><button class="@(!openOnly ? "active" : "")" @onclick="() => SetOpenOnly(false)">Full history</button></div><span>@(exceptions?.Count(x => x.Status == ExceptionStatus.Open) ?? 0) open items</span></div>
+@if (!string.IsNullOrWhiteSpace(message)) { <div class="form-message @(messageIsError ? "error" : "success")" role="status">@message</div> }
+@if (selected is not null)
+{
+    <section class="decision-panel"><div><p class="eyebrow">@(waive ? "WAIVE WITH RATIONALE" : "RESOLVE WITH EVIDENCE")</p><h2>@selected.Code</h2><p>@selected.Message</p></div><div class="field"><label for="resolution-note">Decision note</label><textarea id="resolution-note" @bind="note" rows="3" placeholder="State what you verified or why the limitation is accepted"></textarea></div><div class="form-actions"><button class="button primary" @onclick="CloseSelected" disabled="@isBusy">Confirm @(waive ? "waiver" : "resolution")</button><button class="button secondary" @onclick="CancelDecision">Cancel</button></div></section>
+}
+@if (exceptions is null) { <div class="loading-block"><span class="spinner"></span>Reading exception queue</div> }
+else
+{
+    <div class="exception-list">
+    @foreach (var item in exceptions)
+    {
+        <article class="exception-row @item.Severity.ToString().ToLowerInvariant()">
+            <div class="exception-severity"><span>@item.Severity</span><small>@item.Status</small></div>
+            <div class="exception-body"><div><strong>@item.Code</strong><a href="records/@item.GameRecordId">@item.GameRecord?.AwayTeam at @item.GameRecord?.HomeTeam ↗</a></div><p>@item.Message</p>@if (item.ResolutionNote is not null) { <blockquote>@item.ResolutionNote <cite>@item.ClosedBy, @item.ClosedAt?.LocalDateTime.ToString("yyyy-MM-dd")</cite></blockquote> }</div>
+            <div class="exception-actions">@if (item.Status == ExceptionStatus.Open) { <button class="button secondary" @onclick="() => BeginDecision(item, false)">Resolve</button><button class="button text-button" @onclick="() => BeginDecision(item, true)">Waive</button> } else { <span class="mono muted">@item.ClosedAt?.LocalDateTime.ToString("MMM d, yyyy")</span> }</div>
+        </article>
+    }
+    @if (exceptions.Count == 0) { <div class="empty-state compact"><h3>The queue is clear.</h3><p>No exceptions match this view.</p><a class="button secondary" href="records">Return to records</a></div> }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<RecordException>? exceptions;
+    private RecordException? selected;
+    private bool openOnly = true;
+    private bool waive;
+    private bool isBusy;
+    private string note = "";
+    private string? message;
+    private bool messageIsError;
+    protected override Task OnInitializedAsync() => Load();
+    private async Task Load() { exceptions = await Admin.GetExceptionsAsync(openOnly); selected = null; }
+    private async Task SetOpenOnly(bool value) { openOnly = value; await Load(); }
+    private void BeginDecision(RecordException item, bool waiveValue) { selected = item; waive = waiveValue; note = ""; message = null; }
+    private void CancelDecision() { selected = null; note = ""; }
+    private async Task CloseSelected()
+    {
+        if (selected is null) return;
+        isBusy = true; message = null;
+        try
+        {
+            await Admin.CloseExceptionAsync(selected.Id, waive, note, await OperatorContext.GetAsync());
+            message = $"Exception {selected.Code} is now {(waive ? "waived" : "resolved")}."; messageIsError = false;
+            await Load();
+        }
+        catch (Exception exception) when (exception is InvalidDataException or UnauthorizedAccessException) { message = exception.Message; messageIsError = true; }
+        finally { isBusy = false; }
+    }
+}

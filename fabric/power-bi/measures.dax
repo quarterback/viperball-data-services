@@ -1,0 +1,53 @@
+Games = DISTINCTCOUNT ( 'GoldTeamGameStats'[game_id] )
+
+Team Games = COUNTROWS ( 'GoldTeamGameStats' )
+
+Wins =
+SUMX (
+    'GoldTeamGameStats',
+    IF ( 'GoldTeamGameStats'[points_for] > 'GoldTeamGameStats'[points_against], 1, 0 )
+)
+
+Losses =
+SUMX (
+    'GoldTeamGameStats',
+    IF ( 'GoldTeamGameStats'[points_for] < 'GoldTeamGameStats'[points_against], 1, 0 )
+)
+
+Points For = SUM ( 'GoldTeamGameStats'[points_for] )
+
+Points Against = SUM ( 'GoldTeamGameStats'[points_against] )
+
+Point Differential = [Points For] - [Points Against]
+
+Total Yards = SUM ( 'GoldTeamGameStats'[total_yards] )
+
+Yards Per Play = DIVIDE ( [Total Yards], SUM ( 'GoldTeamGameStats'[total_plays] ) )
+
+Kick Pass Completion Rate =
+DIVIDE (
+    SUM ( 'GoldTeamGameStats'[kick_passes_completed] ),
+    SUM ( 'GoldTeamGameStats'[kick_passes_attempted] )
+)
+
+Lateral Success Rate =
+DIVIDE (
+    SUM ( 'GoldTeamGameStats'[successful_laterals] ),
+    SUM ( 'GoldTeamGameStats'[lateral_chains] )
+)
+
+Drop Kick Points Per Attempt =
+DIVIDE ( 5 * SUM ( 'GoldTeamGameStats'[drop_kicks_made] ), SUM ( 'GoldTeamGameStats'[drop_kicks_attempted] ) )
+
+Place Kick Points Per Attempt =
+DIVIDE ( 3 * SUM ( 'GoldTeamGameStats'[place_kicks_made] ), SUM ( 'GoldTeamGameStats'[place_kicks_attempted] ) )
+
+Play Sample Size = SUM ( 'GoldPlayFamilyOutcomes'[plays] )
+
+Expected Points Added = SUM ( 'GoldPlayFamilyOutcomes'[expected_points_added] )
+
+Certification Coverage =
+DIVIDE (
+    DISTINCTCOUNT ( 'GoldGames'[game_id] ),
+    CALCULATE ( DISTINCTCOUNT ( 'ResearchGames'[game_id] ), REMOVEFILTERS () )
+)

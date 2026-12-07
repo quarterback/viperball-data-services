@@ -1,0 +1,118 @@
+@page "/research"
+@inject ResearchService ResearchApi
+@inject GameAdminService Admin
+
+<PageTitle>Rules research | Viperball Data Services</PageTitle>
+<header class="page-header"><div><p class="eyebrow">05 / RULES COMMITTEE</p><h1>Ask the record book.</h1></div><p>Compare production and rule outcomes without re-running a simulation. Certified records are preferred for official analysis, but review-state evidence can be included deliberately.</p></header>
+<form class="filter-bar research-filter" @onsubmit="RunResearch">
+    <div class="field"><label for="research-season">Season</label><select id="research-season" @bind="seasonText"><option value="">All seasons</option>@foreach (var season in seasons) { <option value="@season">@season</option> }</select></div>
+    <div class="field search-field"><label for="research-team">Team</label><select id="research-team" @bind="team"><option value="">All teams</option>@foreach (var item in teams) { <option value="@item">@item</option> }</select></div>
+    <label class="check-control"><input type="checkbox" @bind="certifiedOnly" /><span>Certified records only</span></label>
+    <div class="filter-actions"><button class="button primary" type="submit" disabled="@isBusy">Run research</button><a class="button secondary" href="@ExportUrl">Export team CSV</a></div>
+</form>
+<div class="detail-tabs research-tabs" role="tablist">@foreach (var tab in new[] { "teams", "trends", "families", "rules" }) { <button role="tab" aria-selected="@(activeTab == tab)" class="@(activeTab == tab ? "active" : "")" @onclick="() => activeTab = tab">@TabLabel(tab)</button> }</div>
+<div class="research-context"><span>ACTIVE CUT</span><strong>@ContextLabel</strong><small>Generated @generatedAt?.ToString("HH:mm:ss") from normalized game records</small></div>
+@if (isBusy)
+{
+    <div class="loading-block"><span class="spinner"></span>Querying game evidence</div>
+}
+else if (activeTab == "teams")
+{
+    <section class="tab-section">
+        <div class="section-heading"><div><p class="eyebrow">STATISTICAL REPORTING</p><h2>Team comparison</h2></div><span class="section-note">Winning record is descriptive. No engine metric is recalculated.</span></div>
+        <div class="table-shell"><table><thead><tr><th>Team</th><th>G</th><th>Record</th><th>PF / PA</th><th>Avg yards</th><th>Yds / play</th><th>KP comp.</th><th>Lateral eff.</th><th>EPA / play</th><th>Certified</th></tr></thead><tbody>
+        @foreach (var row in teamSummary)
+        {
+            <tr><td><strong>@row.TeamName</strong></td><td>@row.Games</td><td class="mono">@Record(row)</td><td class="numeric">@row.PointsFor.ToString("0.#") / @row.PointsAgainst.ToString("0.#")</td><td class="numeric">@row.AverageTotalYards.ToString("0.0")</td><td class="numeric">@row.YardsPerPlay.ToString("0.00")</td><td class="numeric">@row.KickPassCompletionPct.ToString("0.0")%</td><td class="numeric">@row.AverageLateralEfficiency.ToString("0.0")%</td><td class="numeric">@row.AverageEpaPerPlay.ToString("0.000")</td><td>@row.CertifiedGames</td></tr>
+        }
+        </tbody></table>@EmptyTable(teamSummary.Count)</div>
+    </section>
+}
+else if (activeTab == "trends")
+{
+    <section class="tab-section">
+        <div class="section-heading"><div><p class="eyebrow">HISTORICAL ANALYSIS</p><h2>Season over season</h2></div></div>
+        <div class="table-shell"><table><thead><tr><th>Team</th><th>Season</th><th>Games</th><th>Avg PF</th><th>Avg PA</th><th>Avg yards</th><th>Avg EPA / play</th></tr></thead><tbody>
+        @foreach (var row in trends)
+        {
+            <tr><td><strong>@row.TeamName</strong></td><td class="mono">@row.Season</td><td>@row.Games</td><td class="numeric">@row.AveragePointsFor.ToString("0.00")</td><td class="numeric">@row.AveragePointsAgainst.ToString("0.00")</td><td class="numeric">@row.AverageTotalYards.ToString("0.0")</td><td class="numeric">@row.AverageEpaPerPlay.ToString("0.000")</td></tr>
+        }
+        </tbody></table>@EmptyTable(trends.Count)</div>
+    </section>
+}
+else if (activeTab == "families")
+{
+    <section class="tab-section">
+        <div class="section-heading"><div><p class="eyebrow">TACTICAL EVIDENCE</p><h2>Play-family outcomes</h2></div><span class="section-note">Explosive plays gain at least 20 yards. Turnovers use explicit interception or turnover results.</span></div>
+        <div class="table-shell"><table><thead><tr><th>Play family</th><th>Plays</th><th>Total yards</th><th>Yds / play</th><th>Avg EPA</th><th>Explosive</th><th>Turnovers</th><th>Volume</th></tr></thead><tbody>
+        @foreach (var row in playFamilies)
+        {
+            <tr><td><strong>@row.PlayFamily</strong></td><td>@row.Plays</td><td class="numeric">@row.TotalYards.ToString("0.#")</td><td class="numeric">@row.YardsPerPlay.ToString("0.00")</td><td class="numeric">@row.AverageEpa.ToString("0.000")</td><td>@row.ExplosivePlays</td><td>@row.TurnoverPlays</td><td><div class="volume-bar"><span style="width:@VolumeWidth(row.Plays)%"></span></div></td></tr>
+        }
+        </tbody></table>@EmptyTable(playFamilies.Count)</div>
+    </section>
+}
+else
+{
+    <section class="tab-section">
+        <div class="section-heading"><div><p class="eyebrow">KICKING RULES</p><h2>Drop-kick and place-kick value</h2></div><span class="section-note">Points per attempt uses current five-point and three-point scoring values.</span></div>
+        <div class="table-shell"><table><thead><tr><th>Team</th><th>DK M/A</th><th>DK pts / att</th><th>PK M/A</th><th>PK pts / att</th></tr></thead><tbody>
+        @foreach (var row in kicking)
+        {
+            <tr><td><strong>@row.TeamName</strong></td><td class="mono">@row.DropKicksMade / @row.DropKicksAttempted</td><td class="numeric">@row.DropKickPointsPerAttempt.ToString("0.00")</td><td class="mono">@row.PlaceKicksMade / @row.PlaceKicksAttempted</td><td class="numeric">@row.PlaceKickPointsPerAttempt.ToString("0.00")</td></tr>
+        }
+        </tbody></table>@EmptyTable(kicking.Count)</div>
+        <div class="section-heading subheading"><div><p class="eyebrow">DOWN SYSTEM</p><h2>Conversion evidence</h2></div><span class="section-note">Read directly from Viperball's down_conversions records.</span></div>
+        <div class="table-shell"><table><thead><tr><th>Team</th><th>Down</th><th>Converted</th><th>Attempts</th><th>Rate</th></tr></thead><tbody>
+        @foreach (var row in downConversions)
+        {
+            <tr><td><strong>@row.TeamName</strong></td><td>@row.Down</td><td>@row.Converted</td><td>@row.Attempts</td><td class="numeric">@row.ConversionPct.ToString("0.0")%</td></tr>
+        }
+        </tbody></table>@EmptyTable(downConversions.Count)</div>
+    </section>
+}
+
+@code {
+    private IReadOnlyList<int> seasons = [];
+    private IReadOnlyList<string> teams = [];
+    private IReadOnlyList<TeamSummaryRow> teamSummary = [];
+    private IReadOnlyList<SeasonTrendRow> trends = [];
+    private IReadOnlyList<PlayFamilyRow> playFamilies = [];
+    private IReadOnlyList<KickingRow> kicking = [];
+    private IReadOnlyList<DownConversionRow> downConversions = [];
+    private string seasonText = "";
+    private string? team;
+    private bool certifiedOnly;
+    private string activeTab = "teams";
+    private bool isBusy;
+    private DateTime? generatedAt;
+    private ResearchFilter Filter => new(int.TryParse(seasonText, out var season) ? season : null, string.IsNullOrWhiteSpace(team) ? null : team, certifiedOnly);
+    private string ContextLabel => $"{(string.IsNullOrWhiteSpace(seasonText) ? "All seasons" : seasonText)} / {(string.IsNullOrWhiteSpace(team) ? "All teams" : team)} / {(certifiedOnly ? "Certified only" : "All record states")}";
+    private string ExportUrl
+    {
+        get
+        {
+            var parameters = new List<string>();
+            if (!string.IsNullOrWhiteSpace(seasonText)) parameters.Add($"season={seasonText}");
+            if (!string.IsNullOrWhiteSpace(team)) parameters.Add($"team={Uri.EscapeDataString(team)}");
+            parameters.Add($"certifiedOnly={certifiedOnly}");
+            return $"api/research/export?{string.Join("&", parameters)}";
+        }
+    }
+    protected override async Task OnInitializedAsync() { seasons = await Admin.GetSeasonsAsync(); teams = await ResearchApi.GetTeamsAsync(); await RunResearch(); }
+    private async Task RunResearch()
+    {
+        isBusy = true;
+        teamSummary = await ResearchApi.GetTeamSummaryAsync(Filter);
+        trends = await ResearchApi.GetSeasonTrendsAsync(Filter);
+        playFamilies = await ResearchApi.GetPlayFamiliesAsync(Filter);
+        kicking = await ResearchApi.GetKickingAsync(Filter);
+        downConversions = await ResearchApi.GetDownConversionsAsync(Filter);
+        generatedAt = DateTime.Now;
+        isBusy = false;
+    }
+    private static string TabLabel(string tab) => tab switch { "teams" => "Team comparison", "trends" => "Season trends", "families" => "Play families", _ => "Kicking and downs" };
+    private static string Record(TeamSummaryRow row) => $"{row.Wins}-{row.Losses}{(row.Ties > 0 ? $"-{row.Ties}" : "")}";
+    private int VolumeWidth(int plays) => playFamilies.Count == 0 ? 0 : (int)Math.Round(100d * plays / playFamilies.Max(x => x.Plays));
+    private static RenderFragment EmptyTable(int count) => builder => { if (count == 0) { builder.OpenElement(0, "div"); builder.AddAttribute(1, "class", "empty-table"); builder.AddContent(2, "No records match this research cut. Include review-state records or adjust the filters."); builder.CloseElement(); } };
+}

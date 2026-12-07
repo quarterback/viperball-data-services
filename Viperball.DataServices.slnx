@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Viperball.DataServices/Viperball.DataServices.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Viperball.DataServices.Tests/Viperball.DataServices.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,106 @@
+@page "/records/{Id:guid}"
+@inject GameAdminService Admin
+@inject OperatorContext OperatorContext
+
+@if (detail is null)
+{
+    <div class="loading-block"><span class="spinner"></span>Opening game record</div>
+}
+else
+{
+    var game = detail.Game;
+    <PageTitle>@game.AwayTeam at @game.HomeTeam | Viperball</PageTitle>
+    <a class="back-link" href="records">← BACK TO RECORDS</a>
+    <header class="game-header">
+        <div class="game-identity"><p class="eyebrow">GAME RECORD / @game.SourceSystem.ToUpperInvariant()</p><h1>@game.AwayTeam <span>at</span><br />@game.HomeTeam</h1><div class="game-meta"><span>SEASON @(game.Season?.ToString() ?? "N/A")</span><span>WEEK @(game.Week?.ToString() ?? "N/A")</span><StatusBadge Status="game.Status" /></div></div>
+        <div class="final-score"><span>FINAL</span><div><strong>@game.AwayScore.ToString("0.#")</strong><i>:</i><strong>@game.HomeScore.ToString("0.#")</strong></div><small>AWAY / HOME</small></div>
+    </header>
+    @if (!string.IsNullOrWhiteSpace(message)) { <div class="form-message @(messageIsError ? "error" : "success")" role="status">@message</div> }
+    <section class="record-actions"><div><span class="hash-label">CERTIFIABLE PAYLOAD</span><code title="@game.PayloadHash">SHA-256 @game.PayloadHash[..16]...</code><a href="api/games/@game.Id/export">Download original JSON ↗</a></div>@if (game.Status != GameStatus.Certified) { <div class="certify-control"><input @bind="certificationNote" placeholder="Certification note, required with open warnings" aria-label="Certification note" /><button class="button primary" @onclick="Certify" disabled="@isBusy">Certify this record</button></div> } else { <div class="certified-stamp"><strong>CERTIFIED</strong><span>@game.CertifiedBy</span><small>@game.CertifiedAt?.LocalDateTime.ToString("yyyy-MM-dd HH:mm")</small></div> }</section>
+
+    <div class="detail-tabs" role="tablist">
+        @foreach (var tab in new[] { "review", "teams", "players", "plays", "audit" })
+        {
+            <button role="tab" aria-selected="@(activeTab == tab)" class="@(activeTab == tab ? "active" : "")" @onclick="() => activeTab = tab">@TabLabel(tab)@if (tab == "review") { <span>@game.Exceptions.Count(x => x.Status == ExceptionStatus.Open)</span> }</button>
+        }
+    </div>
+
+    @if (activeTab == "review")
+    {
+        <section class="tab-section"><div class="section-heading"><div><p class="eyebrow">RECONCILIATION</p><h2>Evidence and exceptions</h2></div><span class="section-note">Errors block certification until resolved or waived.</span></div>
+        @if (selectedException is not null)
+        {
+            <div class="decision-panel"><div><p class="eyebrow">@(waive ? "WAIVE EXCEPTION" : "RESOLVE EXCEPTION")</p><h3>@selectedException.Code</h3><p>@selectedException.Message</p></div><div class="field"><label for="detail-note">Decision note</label><textarea id="detail-note" @bind="decisionNote" rows="3"></textarea></div><div class="form-actions"><button class="button primary" @onclick="CloseException">Confirm decision</button><button class="button secondary" @onclick="() => selectedException = null">Cancel</button></div></div>
+        }
+        <div class="exception-list">@foreach (var item in game.Exceptions.OrderBy(x => x.Status).ThenByDescending(x => x.Severity)) { <article class="exception-row @item.Severity.ToString().ToLowerInvariant()"><div class="exception-severity"><span>@item.Severity</span><small>@item.Status</small></div><div class="exception-body"><strong>@item.Code</strong><p>@item.Message</p>@if (item.ResolutionNote is not null) { <blockquote>@item.ResolutionNote<cite>@item.ClosedBy</cite></blockquote> }</div><div class="exception-actions">@if (item.Status == ExceptionStatus.Open) { <button class="button secondary" @onclick="() => BeginDecision(item, false)">Resolve</button><button class="button text-button" @onclick="() => BeginDecision(item, true)">Waive</button> }</div></article> }
+        @if (game.Exceptions.Count == 0) { <div class="empty-state compact"><h3>All checks passed.</h3><p>This record has no reconciliation exceptions and is ready for certification.</p></div> }</div>
+        <div class="provenance-grid"><div><span>Source key</span><strong>@game.SourceKey</strong></div><div><span>Source file</span><strong>@game.SourceFileName</strong></div><div><span>Imported by</span><strong>@game.ImportedBy</strong></div><div><span>Imported at</span><strong>@game.ImportedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")</strong></div></div></section>
+    }
+    else if (activeTab == "teams")
+    {
+        <section class="tab-section"><div class="section-heading"><div><p class="eyebrow">NORMALIZED SQL RECORDS</p><h2>Team statistics</h2></div></div><div class="table-shell"><table><thead><tr><th>Statistic</th>@foreach (var team in game.TeamStats.OrderBy(x => x.Side)) { <th>@team.TeamName</th> }</tr></thead><tbody>
+            @foreach (var row in TeamRows(game.TeamStats)) { <tr><td>@row.Label</td>@foreach (var value in row.Values) { <td class="numeric">@value</td> }</tr> }
+        </tbody></table></div><div class="section-heading subheading"><div><p class="eyebrow">DRIVE SUMMARY</p><h2>Possession records</h2></div></div><div class="table-shell"><table><thead><tr><th>#</th><th>Side</th><th>Q</th><th>Start</th><th>Plays</th><th>Yards</th><th>Result</th><th>Flags</th></tr></thead><tbody>@foreach (var drive in game.Drives.OrderBy(x => x.Sequence)) { <tr><td class="mono">@drive.Sequence</td><td>@drive.TeamSide</td><td>@drive.Quarter</td><td>@drive.StartYardLine</td><td>@drive.Plays</td><td>@drive.Yards</td><td>@drive.Result</td><td>@(drive.IsDeltaDrive ? "DELTA " : "")@(drive.IsBonusDrive ? "BONUS" : "")</td></tr> }</tbody></table></div></section>
+    }
+    else if (activeTab == "players")
+    {
+        <section class="tab-section"><div class="section-heading"><div><p class="eyebrow">PLAYER RECORDS</p><h2>Participation and production</h2></div><select @bind="playerSide" aria-label="Filter player team"><option value="">Both teams</option><option value="Home">@game.HomeTeam</option><option value="Away">@game.AwayTeam</option></select></div><div class="table-shell"><table><thead><tr><th>Player</th><th>Team</th><th>Pos.</th><th>Snaps O/D</th><th>Touches</th><th>Rush yds</th><th>TD</th><th>All purpose</th><th>KP C/A</th><th>WPA</th></tr></thead><tbody>@foreach (var player in FilteredPlayers(game)) { <tr><td><strong>@player.PlayerName</strong><span class="cell-sub">@player.PlayerTag</span></td><td>@player.TeamName</td><td>@player.Position</td><td class="numeric">@player.OffensiveSnaps / @player.DefensiveSnaps</td><td class="numeric">@player.Touches</td><td class="numeric">@player.RushingYards</td><td class="numeric">@player.TotalTouchdowns</td><td class="numeric">@player.AllPurposeYards</td><td class="numeric">@player.KickPassesCompleted / @player.KickPassesAttempted</td><td class="numeric">@player.WinProbabilityAdded.ToString("0.00")</td></tr> }</tbody></table></div></section>
+    }
+    else if (activeTab == "plays")
+    {
+        <section class="tab-section"><div class="section-heading"><div><p class="eyebrow">PLAY LEDGER</p><h2>@game.Plays.Count source plays</h2></div><span class="section-note">Score deltas expose the exact evidence used by reconciliation.</span></div><div class="table-shell play-table"><table><thead><tr><th>#</th><th>Q / time</th><th>Poss.</th><th>Down</th><th>Family</th><th>Result</th><th>Yds</th><th>EPA</th><th>Score A/H</th><th>Δ A/H</th><th>Description</th></tr></thead><tbody>@foreach (var play in game.Plays.OrderBy(x => x.PlayNumber)) { <tr class="@(play.HomeScoreDelta < 0 || play.AwayScoreDelta < 0 ? "rollback" : "")"><td class="mono">@play.PlayNumber</td><td class="mono">@play.Quarter / @FormatTime(play.TimeRemainingSeconds)</td><td>@play.Possession</td><td>@play.Down</td><td>@play.PlayFamily</td><td>@play.Result</td><td class="numeric">@play.Yards</td><td class="numeric">@play.ExpectedPointsAdded?.ToString("0.00")</td><td class="mono">@play.AwayScore / @play.HomeScore</td><td class="mono">@play.AwayScoreDelta / @play.HomeScoreDelta</td><td class="description-cell">@play.Description</td></tr> }</tbody></table></div></section>
+    }
+    else
+    {
+        <section class="tab-section"><div class="section-heading"><div><p class="eyebrow">IMMUTABLE HISTORY</p><h2>Audit timeline</h2></div></div><div class="audit-timeline">@foreach (var item in detail.AuditEvents) { <article><span class="audit-node"></span><div class="audit-time">@item.OccurredAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")</div><div><strong>@item.Action</strong><p>@item.Actor</p><code>@item.DetailsJson</code></div></article> }</div>@if (game.Certifications.Count > 0) { <div class="section-heading subheading"><div><p class="eyebrow">CERTIFICATION HASHES</p><h2>Certification record</h2></div></div><div class="table-shell"><table><thead><tr><th>When</th><th>Who</th><th>Note</th><th>Payload hash</th></tr></thead><tbody>@foreach (var cert in game.Certifications) { <tr><td>@cert.CertifiedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm")</td><td>@cert.CertifiedBy</td><td>@cert.Note</td><td><code>@cert.PayloadHash</code></td></tr> }</tbody></table></div> }</section>
+    }
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private GameDetailView? detail;
+    private string activeTab = "review";
+    private string playerSide = "";
+    private string certificationNote = "";
+    private string decisionNote = "";
+    private RecordException? selectedException;
+    private bool waive;
+    private bool isBusy;
+    private string? message;
+    private bool messageIsError;
+    protected override async Task OnParametersSetAsync() => await Load();
+    private async Task Load() { detail = await Admin.GetGameAsync(Id); }
+    private static string TabLabel(string tab) => tab switch { "review" => "Review", "teams" => "Team stats", "players" => "Players", "plays" => "Play ledger", _ => "Audit" };
+    private IEnumerable<PlayerGameStat> FilteredPlayers(GameRecord game) => game.PlayerStats.Where(x => string.IsNullOrEmpty(playerSide) || x.Side.ToString() == playerSide).OrderBy(x => x.TeamName).ThenByDescending(x => x.AllPurposeYards);
+    private void BeginDecision(RecordException item, bool waiveValue) { selectedException = item; waive = waiveValue; decisionNote = ""; message = null; }
+    private async Task CloseException()
+    {
+        if (selectedException is null) return;
+        isBusy = true;
+        try { await Admin.CloseExceptionAsync(selectedException.Id, waive, decisionNote, await OperatorContext.GetAsync()); selectedException = null; decisionNote = ""; message = "The decision is saved to the audit trail."; messageIsError = false; await Load(); }
+        catch (Exception exception) when (exception is InvalidDataException or UnauthorizedAccessException) { message = exception.Message; messageIsError = true; }
+        finally { isBusy = false; }
+    }
+    private async Task Certify()
+    {
+        isBusy = true; message = null;
+        try { await Admin.CertifyAsync(Id, certificationNote, await OperatorContext.GetAsync()); certificationNote = ""; message = "The payload is certified."; messageIsError = false; await Load(); }
+        catch (Exception exception) when (exception is InvalidDataException or UnauthorizedAccessException) { message = exception.Message; messageIsError = true; }
+        finally { isBusy = false; }
+    }
+    private static string FormatTime(int seconds) => $"{seconds / 60:D2}:{seconds % 60:D2}";
+    private static IEnumerable<(string Label, string[] Values)> TeamRows(IEnumerable<TeamGameStat> source)
+    {
+        var teams = source.OrderBy(x => x.Side).ToArray();
+        yield return ("Final score", teams.Select(x => x.Side == TeamSide.Home ? x.GameRecord?.HomeScore.ToString("0.#") ?? "" : x.GameRecord?.AwayScore.ToString("0.#") ?? "").ToArray());
+        yield return ("Total yards", teams.Select(x => x.TotalYards.ToString("0.#")).ToArray());
+        yield return ("Total plays", teams.Select(x => x.TotalPlays.ToString()).ToArray());
+        yield return ("Touchdowns", teams.Select(x => x.Touchdowns.ToString()).ToArray());
+        yield return ("Kick passes C/A", teams.Select(x => $"{x.KickPassesCompleted}/{x.KickPassesAttempted}").ToArray());
+        yield return ("Kick-pass yards", teams.Select(x => x.KickPassYards.ToString("0.#")).ToArray());
+        yield return ("Lateral efficiency", teams.Select(x => $"{x.LateralEfficiency:0.0}%").ToArray());
+        yield return ("Drop kicks M/A", teams.Select(x => $"{x.DropKicksMade}/{x.DropKicksAttempted}").ToArray());
+        yield return ("Place kicks M/A", teams.Select(x => $"{x.PlaceKicksMade}/{x.PlaceKicksAttempted}").ToArray());
+        yield return ("EPA per play", teams.Select(x => x.EpaPerPlay.ToString("0.000")).ToArray());
+    }
+}

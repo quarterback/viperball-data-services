@@ -1,0 +1,38 @@
+@page "/records"
+@inject GameAdminService Admin
+
+<PageTitle>Records | Viperball Data Services</PageTitle>
+<header class="page-header"><div><p class="eyebrow">03 / RECORDS ADMINISTRATION</p><h1>The official book.</h1></div><p>Every row retains its original export. Certification marks a specific payload hash, not a mutable team total.</p></header>
+<form class="filter-bar" @onsubmit="LoadRecords">
+    <div class="field search-field"><label for="record-search">Team or source key</label><input id="record-search" @bind="search" placeholder="Search the record book" /></div>
+    <div class="field"><label for="record-season">Season</label><select id="record-season" @bind="seasonText"><option value="">All seasons</option>@foreach (var season in seasons) { <option value="@season">@season</option> }</select></div>
+    <div class="field"><label for="record-status">Status</label><select id="record-status" @bind="statusText"><option value="">All statuses</option><option value="NeedsReview">Needs review</option><option value="ReadyForCertification">Ready</option><option value="Certified">Certified</option></select></div>
+    <div class="filter-actions"><button class="button primary" type="submit">Apply filters</button><button class="button text-button" type="button" @onclick="Clear">Clear</button></div>
+</form>
+@if (games is null) { <div class="loading-block"><span class="spinner"></span>Reading records</div> }
+else
+{
+    <div class="result-count"><strong>@games.Count</strong> records in this view</div>
+    <div class="table-shell records-table"><table><thead><tr><th>Game</th><th>Season / week</th><th>Score</th><th>Exceptions</th><th>Status</th><th>Source</th><th></th></tr></thead><tbody>
+    @foreach (var game in games)
+    {
+        var open = game.Exceptions.Count(x => x.Status == ExceptionStatus.Open);
+        <tr><td><a class="game-link" href="records/@game.Id">@game.AwayTeam <span>at</span> @game.HomeTeam</a><span class="cell-sub">@game.ImportedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm")</span></td><td class="mono">@(game.Season?.ToString() ?? "N/A") / @(game.Week is null ? "N/A" : $"W{game.Week}")</td><td class="score">@game.AwayScore.ToString("0.#") <span>@game.HomeScore.ToString("0.#")</span><small>AWAY / HOME</small></td><td><span class="exception-count @(open > 0 ? "has-open" : "")">@open</span> open</td><td><StatusBadge Status="game.Status" /></td><td class="source-cell"><span>@game.SourceSystem</span><small title="@game.SourceKey">@game.SourceKey</small></td><td><a class="row-action" href="records/@game.Id">OPEN →</a></td></tr>
+    }
+    </tbody></table>@if (games.Count == 0) { <div class="empty-state compact"><h3>No records match these filters.</h3><button class="button secondary" @onclick="Clear">Reset the view</button></div> }</div>
+}
+
+@code {
+    private IReadOnlyList<GameRecord>? games;
+    private IReadOnlyList<int> seasons = [];
+    private string? search;
+    private string seasonText = "";
+    private string statusText = "";
+    protected override async Task OnInitializedAsync() { seasons = await Admin.GetSeasonsAsync(); await LoadRecords(); }
+    private async Task LoadRecords()
+    {
+        GameStatus? status = Enum.TryParse<GameStatus>(statusText, out var parsed) ? parsed : null;
+        games = await Admin.GetRecordsAsync(search, int.TryParse(seasonText, out var season) ? season : null, status);
+    }
+    private async Task Clear() { search = null; seasonText = ""; statusText = ""; await LoadRecords(); }
+}

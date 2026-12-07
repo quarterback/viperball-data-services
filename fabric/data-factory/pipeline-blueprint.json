@@ -1,0 +1,34 @@
+{
+  "name": "pl_viperball_operational_to_research",
+  "description": "Declarative implementation blueprint, not an importable deployment template. Create these activities in a Fabric Data Factory pipeline after approval to use Fabric capacity.",
+  "parameters": {
+    "season": { "type": "int", "defaultValue": 2026 },
+    "bronzeRoot": { "type": "string", "defaultValue": "Files/bronze/viperball/games" },
+    "operationalConnection": { "type": "string", "defaultValue": "REPLACE_WITH_SQL_SERVER_CONNECTION" },
+    "lakehouseConnection": { "type": "string", "defaultValue": "REPLACE_WITH_LAKEHOUSE_CONNECTION" }
+  },
+  "activities": [
+    {
+      "name": "Copy original game exports to bronze",
+      "type": "Copy",
+      "dependsOn": [],
+      "source": { "type": "FileSystemSource", "path": "incoming/viperball", "recursive": true },
+      "sink": { "type": "LakehouseFileSink", "path": "@{pipeline().parameters.bronzeRoot}/season=@{pipeline().parameters.season}", "writeBehavior": "Preserve" }
+    },
+    {
+      "name": "Normalize bronze JSON to silver Delta",
+      "type": "Notebook",
+      "dependsOn": [ { "activity": "Copy original game exports to bronze", "dependencyConditions": [ "Succeeded" ] } ],
+      "notebook": "nb_viperball_bronze_to_silver",
+      "parameters": { "season": "@pipeline().parameters.season", "bronzeRoot": "@pipeline().parameters.bronzeRoot" }
+    },
+    {
+      "name": "Load certified research tables to Warehouse",
+      "type": "Copy",
+      "dependsOn": [ { "activity": "Normalize bronze JSON to silver Delta", "dependencyConditions": [ "Succeeded" ] } ],
+      "source": { "type": "SqlServerSource", "query": "SELECT id AS game_id, source_system, source_key, payload_hash, season, week, home_team, away_team, home_score, away_score, status, imported_at, certified_at, certified_by FROM GameRecords WHERE certified_at IS NOT NULL AND season = @{pipeline().parameters.season}" },
+      "sink": { "type": "WarehouseSink", "table": "research.games", "writeBehavior": "Upsert", "keys": [ "game_id", "payload_hash" ] }
+    }
+  ],
+  "failurePolicy": { "onFailure": "Stop", "notification": "Assign to records administrator; do not auto-waive or auto-certify." }
+}

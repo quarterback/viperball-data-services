@@ -1,0 +1,34 @@
+// Optional KQL research path. Load equivalent certified tables into a KQL database first.
+// Team scoring and efficiency by season.
+TeamGameStats
+| where is_certified
+| summarize games=count(), points_for=sum(points_for), points_against=sum(points_against),
+            yards=sum(total_yards), plays=sum(total_plays),
+            kp_completed=sum(kick_passes_completed), kp_attempted=sum(kick_passes_attempted)
+  by season, team_name
+| extend yards_per_play=round(todouble(yards)/plays, 3),
+         kick_pass_completion=round(todouble(kp_completed)/kp_attempted, 3)
+| order by season asc, points_for desc;
+
+// Play-family evidence with sample size. Null EPA is excluded only from the EPA average.
+PlayRecords
+| join kind=inner (GameRecords | where isnotnull(certified_at) | project game_id) on game_id
+| summarize plays=count(), yards=sum(yards), avg_yards=avg(yards), avg_epa=avg(expected_points_added)
+  by play_family, result
+| order by plays desc;
+
+// Scoreboard rollbacks are review evidence, not automatic proof that a game is invalid.
+PlayRecords
+| where home_score_delta < 0 or away_score_delta < 0
+| project game_id, play_number, quarter, play_type, result,
+          home_score, away_score, home_score_delta, away_score_delta
+| order by game_id asc, play_number asc;
+
+// Compare kicking value while retaining the attempt denominator.
+TeamGameStats
+| where is_certified
+| summarize dk_made=sum(drop_kicks_made), dk_attempts=sum(drop_kicks_attempted),
+            pk_made=sum(place_kicks_made), pk_attempts=sum(place_kicks_attempted)
+  by season, team_name
+| extend dk_points_per_attempt=iff(dk_attempts == 0, real(null), 5.0*dk_made/dk_attempts),
+         pk_points_per_attempt=iff(pk_attempts == 0, real(null), 3.0*pk_made/pk_attempts);

@@ -1,0 +1,51 @@
+name: build-and-test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      SQL_SA_PASSWORD: CI_only_strong_password_123!
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Restore local tools and packages
+        run: |
+          dotnet tool restore
+          dotnet restore Viperball.DataServices.slnx
+      - name: Build
+        run: dotnet build Viperball.DataServices.slnx --configuration Release --no-restore
+      - name: Test
+        run: dotnet test Viperball.DataServices.slnx --configuration Release --no-build --no-restore --logger "trx;LogFileName=results.trx"
+      - name: Publish
+        run: dotnet publish src/Viperball.DataServices/Viperball.DataServices.csproj --configuration Release --no-build --no-restore --output artifacts/publish
+      - name: Validate migration SQL
+        run: dotnet ef migrations script --project src/Viperball.DataServices --startup-project src/Viperball.DataServices --configuration Release --no-build --idempotent --output artifacts/migration.sql
+      - name: Validate Compose configuration
+        run: docker compose --env-file .env.example config --quiet
+      - name: Validate exporter syntax
+        run: python3 -m py_compile tools/export_viperball_box_scores.py
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: tests/**/TestResults/*.trx
+          if-no-files-found: ignore
+      - name: Upload application and migration
+        uses: actions/upload-artifact@v4
+        with:
+          name: viperball-data-services
+          path: artifacts/
